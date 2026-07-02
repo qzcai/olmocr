@@ -15,10 +15,16 @@ Usage from the bench harness:
     python -m olmocr.bench.convert azure_di --dir ./olmOCR-bench/bench_data
 """
 
+from __future__ import annotations
+
 import os
 import tempfile
+from typing import TYPE_CHECKING
 
 from pypdf import PdfReader, PdfWriter
+
+if TYPE_CHECKING:
+    from azure.ai.documentintelligence.models import AnalyzeResult
 
 # --- Post-processing: adapt raw DI Markdown to what the bench scores. ---------
 #

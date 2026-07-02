@@ -20,11 +20,17 @@ Usage from the bench harness:
     python -m olmocr.bench.convert azure_cu --dir ./olmOCR-bench/bench_data
 """
 
+from __future__ import annotations
+
 import os
 import re
 import tempfile
+from typing import TYPE_CHECKING
 
 from pypdf import PdfReader, PdfWriter
+
+if TYPE_CHECKING:
+    from azure.ai.contentunderstanding.models import DocumentContent
 
 _ANALYZER_ID = "prebuilt-layout"
 
@@ -38,9 +44,11 @@ _ANALYZER_ID = "prebuilt-layout"
 # cleaned text. Extra vs DI: CU emits inline hyperlinks, so each paragraph is
 # also unwrapped.
 
-# Inline markdown hyperlink: keep the visible text, drop the ``[ ]( url )``
-# wrapping. CU also returns a structured ``hyperlinks`` list (span+content) that
-# could replace this regex later.
+# Inline markdown hyperlink: keep the visible text, drop the ``[ ]( url )`` wrapping.
+#
+# TODO: replace this heuristic regex with CU's structured ``hyperlinks`` list
+# (span + content) from the JSON result, which is authoritative and covers every
+# link type without regex edge cases.
 _LINK_RE = re.compile(r"\[((?:[^\[\]]|\[[^\]]*\])*)\]\(https?://[^)\s]+\)")
 
 # Paragraph roles whose text is page boilerplate the bench expects to be absent.
@@ -52,7 +60,7 @@ def is_hyphen(ch: str) -> bool:
     return ch in "-\u00ad"
 
 
-def _to_markdown(contents) -> str:
+def _to_markdown(contents: list[DocumentContent]) -> str:
     """Post-process CU ``contents`` into benchmark Markdown (edit-list, like DI).
 
     For each content, keep its ``markdown`` verbatim and compute one edit per
