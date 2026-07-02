@@ -99,7 +99,7 @@ bench = [
     "google-genai",
     "anthropic",
     "playwright",
-    "mistralai",
+    "mistralai>=2,<3",
     "azure-ai-documentintelligence",
     "azure-ai-contentunderstanding",
     "lxml",
