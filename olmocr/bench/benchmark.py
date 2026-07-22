@@ -64,7 +64,11 @@ def evaluate_candidate(
     for pdf_name in pdf_basenames:
         md_base = os.path.splitext(pdf_name)[0]
         md_regex = re.compile(rf"^{re.escape(md_base)}_pg\d+_repeat\d+\.md$")
-        md_files = [f for f in all_files if md_regex.match(os.path.relpath(f, candidate_folder))]
+        md_files = [
+            f
+            for f in all_files
+            if md_regex.match(os.path.relpath(f, candidate_folder).replace("\\", "/"))
+        ]
 
         if not md_files and not force:
             candidate_errors.append(
@@ -209,7 +213,9 @@ def main():
         print(f"Error: No PDF files found in {pdf_folder}", file=sys.stderr)
         sys.exit(1)
 
-    pdf_basenames = [os.path.relpath(p, pdf_folder) for p in all_pdf_files]
+    pdf_basenames = [
+        os.path.relpath(p, pdf_folder).replace("\\", "/") for p in all_pdf_files
+    ]
 
     if os.path.isfile(args.dir):
         jsonl_files = [args.dir]
