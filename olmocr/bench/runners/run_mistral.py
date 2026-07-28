@@ -80,8 +80,8 @@ def run_mistral(pdf_path: str, page_num: int = 1) -> str:
                 "type": "document_url",
                 "document_url": f"data:application/pdf;base64,{b64}",
             },
-            extract_header=False,
-            extract_footer=False,
+            extract_header=True,
+            extract_footer=True,
         )
 
         return ocr_response.pages[0].markdown
