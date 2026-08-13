@@ -23,7 +23,6 @@ Usage from the bench harness:
 from __future__ import annotations
 
 import os
-import re
 import tempfile
 from typing import TYPE_CHECKING
 
@@ -41,15 +40,11 @@ _ANALYZER_ID = "prebuilt-layout"
 # that markdown -- the CU analogue of DI's paragraphs. NOTE: CU uses ``span``
 # (singular); DI uses ``spans`` (plural). Per content we run the DI edit-list:
 # drop page header/footer/number paragraphs and replace every other with its
-# cleaned text. Extra vs DI: CU emits inline hyperlinks, so each paragraph is
-# also unwrapped.
-
-# Inline markdown hyperlink: keep the visible text, drop the ``[ ]( url )`` wrapping.
-#
-# TODO: replace this heuristic regex with CU's structured ``hyperlinks`` list
-# (span + content) from the JSON result, which is authoritative and covers every
-# link type without regex edge cases.
-_LINK_RE = re.compile(r"\[((?:[^\[\]]|\[[^\]]*\])*)\]\(https?://[^)\s]+\)")
+# cleaned text. Extra vs DI: CU emits structured hyperlinks whose spans cover
+# the Markdown link syntax, so those spans are replaced with their visible
+# content before paragraph reflow. CU can also serialize a page-header/footer
+# figure outside its paragraph span, so figures with a page-boilerplate semantic
+# role are removed through their structured figure spans.
 
 # Paragraph roles whose text is page boilerplate the bench expects to be absent.
 _DROP_ROLES = {"pageHeader", "pageFooter", "pageNumber"}
@@ -60,15 +55,38 @@ def is_hyphen(ch: str) -> bool:
     return ch in "-\u00ad"
 
 
+def _apply_edits(text: str, edits: list[tuple[int, int, str]]) -> str:
+    """Apply span edits right-to-left, keeping the outer edit on overlap."""
+    last_start = len(text)
+    ordered = sorted(edits, key=lambda edit: (edit[1], -edit[0]), reverse=True)
+    for start, end, replacement in ordered:
+        if end > last_start:
+            continue
+        text = text[:start] + replacement + text[end:]
+        last_start = start
+    return text
+
+
+def _enclosing_comment_span(text: str, start: int, end: int) -> tuple[int, int]:
+    """Expand a span through its enclosing HTML comment, when present."""
+    comment_start = text.rfind("<!--", 0, start + 1)
+    if comment_start < 0:
+        return start, end
+    comment_end = text.find("-->", comment_start + 4)
+    if comment_end < end:
+        return start, end
+    return comment_start, comment_end + 3
+
+
 def _to_markdown(contents: list[DocumentContent]) -> str:
     """Post-process CU ``contents`` into benchmark Markdown (edit-list, like DI).
 
     For each content, keep its ``markdown`` verbatim and compute one edit per
     paragraph, located by its ``span`` into the markdown: page
-    header/footer/number paragraphs are removed; every other is replaced with its
-    cleaned text (hyperlinks unwrapped, then wrapped lines joined, dropping a
-    word-splitting hyphen). Contents without ``paragraphs`` (returnDetails off)
-    pass their markdown through unchanged.
+    header/footer/number paragraphs and figures are removed; every other
+    paragraph is replaced with its cleaned text (hyperlinks unwrapped, then
+    wrapped lines joined, dropping a word-splitting hyphen). Contents without
+    ``paragraphs`` (returnDetails off) pass their markdown through unchanged.
 
     ``contents`` items are CU ``DocumentContent`` objects (attribute access).
     """
@@ -76,19 +94,46 @@ def _to_markdown(contents: list[DocumentContent]) -> str:
     for content in contents or []:
         md = content.markdown or ""
         edits = []  # (start, end, replacement)
-        for paragraph in content.paragraphs or []:
+        paragraphs = list(content.paragraphs or [])
+        hyperlinks = []
+        for hyperlink in content.hyperlinks or []:
+            if not hyperlink.span:
+                continue
+            start = hyperlink.span.offset
+            end = start + hyperlink.span.length
+            hyperlinks.append((start, end, hyperlink.content or ""))
+
+        for figure in content.figures or []:
+            if figure.role not in _DROP_ROLES:
+                continue
+            span = figure.span
+            if not span:
+                continue
+            start = span.offset
+            end = start + span.length
+            start, end = _enclosing_comment_span(md, start, end)
+            edits.append((start, end, ""))
+
+        for paragraph in paragraphs:
             span = paragraph.span  # CU: a single ContentSpan, not a list
             if not span:
                 continue
             start = span.offset
             end = span.offset + span.length
 
+            paragraph_link_edits = []
+            for link_start, link_end, replacement in hyperlinks:
+                if start <= link_start and link_end <= end:
+                    paragraph_link_edits.append(
+                        (link_start - start, link_end - start, replacement)
+                    )
+
             if paragraph.role in _DROP_ROLES:
                 edits.append((start, end, ""))  # remove page boilerplate
                 continue
 
             # Unwrap hyperlinks, then join the paragraph's wrapped lines.
-            text = _LINK_RE.sub(lambda m: m.group(1), md[start:end])
+            text = _apply_edits(md[start:end], paragraph_link_edits)
             lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
             joined = lines[0] if lines else ""
             for line in lines[1:]:
@@ -101,13 +146,7 @@ def _to_markdown(contents: list[DocumentContent]) -> str:
                     joined = joined + " " + line  # ordinary wrap -> single space
             edits.append((start, end, joined))
 
-        out, pos = [], 0
-        for start, end, replacement in sorted(edits):
-            out.append(md[pos:start])
-            out.append(replacement)
-            pos = end
-        out.append(md[pos:])
-        page = "".join(out).strip()
+        page = _apply_edits(md, [*edits, *hyperlinks]).strip()
         if page:
             pages.append(page)
 
