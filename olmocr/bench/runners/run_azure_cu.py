@@ -15,6 +15,7 @@ per-paragraph step to unwrap CU's inline hyperlinks. Without paragraphs the
 markdown passes through unchanged.
 
 Auth (env): AZURE_CONTENT_UNDERSTANDING_ENDPOINT, AZURE_CONTENT_UNDERSTANDING_KEY.
+Optional API version: AZURE_CONTENT_UNDERSTANDING_API_VERSION (otherwise SDK default).
 
 Usage from the bench harness:
     python -m olmocr.bench.convert azure_cu --dir ./olmOCR-bench/bench_data
@@ -159,7 +160,12 @@ def _analyze_cu(pdf_bytes: bytes, endpoint: str, key: str, analyzer_id: str = _A
     from azure.ai.contentunderstanding import ContentUnderstandingClient
     from azure.core.credentials import AzureKeyCredential
 
-    client = ContentUnderstandingClient(endpoint, AzureKeyCredential(key))
+    api_version = os.getenv("AZURE_CONTENT_UNDERSTANDING_API_VERSION")
+    client = ContentUnderstandingClient(
+        endpoint,
+        AzureKeyCredential(key),
+        **({"api_version": api_version} if api_version else {}),
+    )
     poller = client.begin_analyze_binary(analyzer_id, pdf_bytes)
     result = poller.result()
     return result.contents or []
