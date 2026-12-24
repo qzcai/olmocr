@@ -102,6 +102,7 @@ bench = [
     "mistralai>=2,<3",
     "azure-ai-documentintelligence",
     "azure-ai-contentunderstanding",
+    "azure-identity>=1.25.0",
     "lxml",
     "flask",
     "wordfreq",
